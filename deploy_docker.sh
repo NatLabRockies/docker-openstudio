@@ -36,5 +36,10 @@ echo "$DOCKER_PASS" | docker login -u "$DOCKER_USER" --password-stdin
 for tag in "${TAGS[@]}"; do
     echo "Tagging image as ${tag} and pushing to ${DOCKER_REPO}"
     docker tag openstudio:latest "${DOCKER_REPO}:${tag}"
-    docker push "${DOCKER_REPO}:${tag}"
+    # Pass on this image's digest, because a later run can move the tag.
+    DIGEST=$(docker push "${DOCKER_REPO}:${tag}" | tee /dev/stderr | sed -n 's/.*digest: \(sha256:[0-9a-f]*\).*/\1/p')
+    [ -n "${DIGEST}" ] || { echo "ERROR: docker push did not report a digest" >&2; exit 1; }
 done
+if [ -n "${DEPLOY_ARCH:-}" ]; then
+    echo "${DEPLOY_ARCH}_digest=${DIGEST}" >> "${GITHUB_OUTPUT:-/dev/null}"
+fi

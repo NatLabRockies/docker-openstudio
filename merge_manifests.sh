@@ -4,7 +4,8 @@
 # Requires docker buildx (bundled with Docker CLI 19.03+, enabled via
 # docker/setup-buildx-action in CI).
 #
-# Required env: DOCKER_USER, DOCKER_PASS, OPENSTUDIO_VERSION, OPENSTUDIO_VERSION_EXT
+# Required env: DOCKER_USER, DOCKER_PASS, OPENSTUDIO_VERSION, OPENSTUDIO_VERSION_EXT,
+#   AMD64_DIGEST, ARM64_DIGEST (from deploy_docker.sh)
 # Optional env: DOCKER_MANUAL_IMAGE_TAG
 set -euo pipefail
 
@@ -23,9 +24,9 @@ if [ -z "${OPENSTUDIO_VERSION_EXT}" ]; then
     TAGS+=(-t "${DOCKER_REPO}:latest")
 fi
 
-# Every tag is built from this run's own images, so 'latest' can never combine two versions.
+# Use digests, not tags: a rerun must not pick up images that another run pushed.
 docker buildx imagetools create "${TAGS[@]}" \
-    "${DOCKER_REPO}:${IMAGETAG}-amd64" \
-    "${DOCKER_REPO}:${IMAGETAG}-arm64"
+    "${DOCKER_REPO}@${AMD64_DIGEST}" \
+    "${DOCKER_REPO}@${ARM64_DIGEST}"
 
 echo "Done merging multi-arch manifests for ${IMAGETAG}"

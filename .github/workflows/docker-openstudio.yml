@@ -102,6 +102,9 @@ jobs:
     needs: setup
     if: ${{ !inputs.apptainer_only }}
     runs-on: ${{ matrix.os }}
+    outputs:
+      amd64_digest: ${{ steps.deploy.outputs.amd64_digest }}
+      arm64_digest: ${{ steps.deploy.outputs.arm64_digest }}
     strategy:
       fail-fast: false
       matrix:
@@ -155,6 +158,7 @@ jobs:
           docker run -v "$(pwd)/test":/var/simdata/openstudio openstudio:latest ./test_gemfile.sh
 
       - name: deploy docker
+        id: deploy
         if: ${{ success() && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/custom_branch_name') }}
         shell: bash
         run: |
@@ -184,6 +188,8 @@ jobs:
           set -euo pipefail
           ./merge_manifests.sh
         env:
+          AMD64_DIGEST: ${{ needs.docker.outputs.amd64_digest }}
+          ARM64_DIGEST: ${{ needs.docker.outputs.arm64_digest }}
           DOCKER_PASS: ${{ secrets.DOCKER_PASS }}
           DOCKER_USER: ${{ secrets.DOCKER_USER }}
 
