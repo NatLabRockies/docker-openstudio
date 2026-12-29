@@ -17,27 +17,15 @@ fi
 
 echo "$DOCKER_PASS" | docker login -u "$DOCKER_USER" --password-stdin
 
-merge() {
-    local canonical=$1
-    echo "Creating multi-arch manifest ${DOCKER_REPO}:${canonical}"
-    docker buildx imagetools create \
-        -t "${DOCKER_REPO}:${canonical}" \
-        "${DOCKER_REPO}:${canonical}-amd64" \
-        "${DOCKER_REPO}:${canonical}-arm64"
-}
-
-merge "${IMAGETAG}"
-
-if [ "${IMAGETAG}" == "develop" ]; then
-    merge "develop"
-fi
-
+TAGS=(-t "${DOCKER_REPO}:${IMAGETAG}")
 # Only update 'latest' if this is a stable release (no extension)
 if [ -z "${OPENSTUDIO_VERSION_EXT}" ]; then
-    echo "Stable release detected. Updating multi-arch 'latest'."
-    merge "latest"
-else
-    echo "Pre-release detected (extension: '${OPENSTUDIO_VERSION_EXT}'). Skipping 'latest' manifest."
+    TAGS+=(-t "${DOCKER_REPO}:latest")
 fi
+
+# Every tag is built from this run's own images, so 'latest' can never combine two versions.
+docker buildx imagetools create "${TAGS[@]}" \
+    "${DOCKER_REPO}:${IMAGETAG}-amd64" \
+    "${DOCKER_REPO}:${IMAGETAG}-arm64"
 
 echo "Done merging multi-arch manifests for ${IMAGETAG}"

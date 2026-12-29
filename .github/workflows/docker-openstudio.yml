@@ -100,6 +100,7 @@ jobs:
 
   docker:
     needs: setup
+    if: ${{ !inputs.apptainer_only }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -122,7 +123,6 @@ jobs:
           python-version: '3.12.x'
 
       - name: test and build
-        if: ${{ github.event.inputs.apptainer_only != 'true' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -155,7 +155,7 @@ jobs:
           docker run -v "$(pwd)/test":/var/simdata/openstudio openstudio:latest ./test_gemfile.sh
 
       - name: deploy docker
-        if: ${{ success() && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/multi-arch-combined') }}
+        if: ${{ success() && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/custom_branch_name') }}
         shell: bash
         run: |
           set -euo pipefail
@@ -167,7 +167,7 @@ jobs:
   docker-manifest:
     needs: [setup, docker]
     runs-on: ubuntu-24.04
-    if: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/multi-arch-combined') && !(github.event_name == 'workflow_dispatch' && inputs.apptainer_only) }}
+    if: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/custom_branch_name') }}
     env:
       OPENSTUDIO_VERSION:       ${{ needs.setup.outputs.openstudio_version }}
       OPENSTUDIO_SHA:           ${{ needs.setup.outputs.openstudio_sha }}
@@ -190,7 +190,8 @@ jobs:
   apptainer:
     runs-on: ubuntu-24.04
     needs: [setup, docker, docker-manifest]
-    if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/master' || github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/multi-arch-combined' }}
+    # A skipped job in `needs` skips this one too unless the condition calls a status function.
+    if: ${{ !cancelled() && needs.setup.result == 'success' && (inputs.apptainer_only || needs.docker-manifest.result == 'success') }}
     env:
       OPENSTUDIO_VERSION:     ${{ needs.setup.outputs.openstudio_version }}
       OPENSTUDIO_SHA:         ${{ needs.setup.outputs.openstudio_sha }}
