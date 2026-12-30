@@ -80,7 +80,7 @@ jobs:
             # arm64 assets are only published for stable GitHub releases, so the
             # arm64 URL below will 404 and the docker job's pre-flight check
             # fails fast with a clear message.
-            DOWNLOAD_URL="https://openstudio-ci-builds.s3-us-west-2.amazonaws.com/develop/OpenStudio-${ESC_VERSION}%2B${SHA}-Ubuntu-24.04-x86_64.deb"
+            DOWNLOAD_URL="https://openstudio-ci-builds.stratus.nlr.gov/develop/OpenStudio-${ESC_VERSION}%2B${SHA}-Ubuntu-24.04-x86_64.deb"
             DOWNLOAD_URL_ARM64="https://github.com/NatLabRockies/OpenStudio/releases/download/v${VERSION}/OpenStudio-${ESC_VERSION}%2B${SHA10}-Ubuntu-24.04-arm64.deb"
           else
             # Stable releases: GitHub release assets are the canonical source and
