@@ -1,61 +1,45 @@
 #!/usr/bin/env bash
-IMAGETAG=${OPENSTUDIO_VERSION}${OPENSTUDIO_VERSION_EXT}
-echo "default image tag would be $IMAGETAG"
-IMAGETAG=skip
-DOCKER_REPO=${DOCKER_REPO:-nrel/openstudio}
+# Tags the locally-built image and pushes it.
+#
+# With DEPLOY_ARCH (amd64|arm64): pushes only the arch-suffixed tag. The final tags
+# are created later by merge_manifests.sh.
+# Without it: pushes the final tags directly. manual_installer_test.yml builds amd64
+# only and relies on this to update nrel/openstudio:develop every night.
+#
+# Required env: DOCKER_USER, DOCKER_PASS, OPENSTUDIO_VERSION, OPENSTUDIO_VERSION_EXT
+# Optional env: DEPLOY_ARCH, DOCKER_MANUAL_IMAGE_TAG
+set -euo pipefail
 
-# Check branch name for correct tagging
-if [ "${GITHUB_REF}" == "refs/heads/develop" ]; then
-    IMAGETAG="develop"
-elif [ "${GITHUB_REF}" == "refs/heads/2.9.X-LTS" ]; then
-    IMAGETAG="2.9.X-LTS"
-elif [ "${GITHUB_REF}" == "refs/heads/master" ]; then
-    # Retrieve the version number from rails
-    IMAGETAG=${OPENSTUDIO_VERSION}${OPENSTUDIO_VERSION_EXT}
-# Uncomment and set branch name for custom builds.
-elif [ "${GITHUB_REF}" == "refs/heads/custom_branch_name" ]; then
-    IMAGETAG="experimental"
-elif [ "${DOCKER_MANUAL_IMAGE_TAG}" == "develop" ]; then
-    IMAGETAG="develop"
-fi
-
-# Check if this is a manual installer GH action
-if [ ! -z "${DOCKER_MANUAL_IMAGE_TAG}" ]; then
-  if [ "${DOCKER_MANUAL_IMAGE_TAG}" == "develop" ]; then
-    IMAGETAG="develop"
-  elif [[ "${DOCKER_MANUAL_IMAGE_TAG}" =~ ^[0-9]+\.[0-9]+\.[0-9]+.*$ ]]; then
-    IMAGETAG="${DOCKER_MANUAL_IMAGE_TAG}"
-  else
-    IMAGETAG="dev-${DOCKER_MANUAL_IMAGE_TAG}"
-  fi
-fi
+source "$(dirname "$0")/get_image_tags.sh"
 
 # GITHUB_BASE_REF is only set on Pull Request events. Do not build those
-if [ "${IMAGETAG}" != "skip" ] && [[ -z "${GITHUB_BASE_REF}" ]]; then
-    echo "Tagging image as $IMAGETAG and pushing to ${DOCKER_REPO}"
+if [ "${IMAGETAG}" == "skip" ] || [ -n "${GITHUB_BASE_REF:-}" ]; then
+    echo "Not on a deployable branch, this is a pull request or has been explicitly skipped"
+    exit 0
+fi
 
-    echo "$DOCKER_PASS" | docker login -u "$DOCKER_USER" --password-stdin
-    # Tag versioned image
-    docker tag openstudio:latest ${DOCKER_REPO}:$IMAGETAG; (( exit_status = exit_status || $? ))
-
-    # Only update and push 'latest' if this is a stable release (no extension)
-    if [ -z "${OPENSTUDIO_VERSION_EXT}" ]; then
-        echo "Stable release detected. Updating and pushing '${DOCKER_REPO}:latest'"
-        docker tag openstudio:latest ${DOCKER_REPO}:latest; (( exit_status = exit_status || $? ))
-        docker push ${DOCKER_REPO}:latest; (( exit_status = exit_status || $? ))
-    else
-        echo "Pre-release detected (extension: '${OPENSTUDIO_VERSION_EXT}'). Skipping 'latest' tag update."
-    fi
-
-    # Push versioned tag
-    docker push ${DOCKER_REPO}:$IMAGETAG; (( exit_status = exit_status || $? ))
-    # If on develop branch, also push the develop tag pointing to this image
-    if [ "${IMAGETAG}" == "develop" ] || [ "${GITHUB_REF}" == "refs/heads/develop" ]; then
-        docker tag openstudio:latest ${DOCKER_REPO}:develop; (( exit_status = exit_status || $? ))
-        docker push ${DOCKER_REPO}:develop; (( exit_status = exit_status || $? ))
-    fi
-
-    exit $exit_status
+if [ -n "${DEPLOY_ARCH:-}" ]; then
+    TAGS=("${IMAGETAG}-${DEPLOY_ARCH}")
 else
-    echo "Not on a deployable branch, this is a pull request or has been explicity skipped"
+    TAGS=("${IMAGETAG}")
+    if [ "${GITHUB_REF}" == "refs/heads/develop" ] && [ "${IMAGETAG}" != "develop" ]; then
+        TAGS+=("develop")
+    fi
+    # Only update 'latest' if this is a stable release (no extension)
+    if [ -z "${OPENSTUDIO_VERSION_EXT}" ]; then
+        TAGS+=("latest")
+    fi
+fi
+
+echo "$DOCKER_PASS" | docker login -u "$DOCKER_USER" --password-stdin
+
+for tag in "${TAGS[@]}"; do
+    echo "Tagging image as ${tag} and pushing to ${DOCKER_REPO}"
+    docker tag openstudio:latest "${DOCKER_REPO}:${tag}"
+    # Pass on this image's digest, because a later run can move the tag.
+    DIGEST=$(docker push "${DOCKER_REPO}:${tag}" | tee /dev/stderr | sed -n 's/.*digest: \(sha256:[0-9a-f]*\).*/\1/p')
+    [ -n "${DIGEST}" ] || { echo "ERROR: docker push did not report a digest" >&2; exit 1; }
+done
+if [ -n "${DEPLOY_ARCH:-}" ]; then
+    echo "${DEPLOY_ARCH}_digest=${DIGEST}" >> "${GITHUB_OUTPUT:-/dev/null}"
 fi
